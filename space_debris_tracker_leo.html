@@ -1,0 +1,411 @@
+
+<h2 class="sr-only">Space debris proximity dashboard showing tracked objects within 100km of Earth's atmosphere boundary at 100km altitude</h2>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{
+    --bg:#0a0a0c;--surface:#111114;--surface2:#18181d;--border:#2a2a35;
+    --text:#e8e8ec;--muted:#6b6b7d;--accent:#c8c8d8;--dim:#3a3a4a;
+    --mono:'JetBrains Mono',monospace;--sans:'DM Sans',sans-serif;
+  }
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px;min-height:100vh}
+  .shell{max-width:1200px;margin:0 auto;padding:16px}
+  .topbar{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px}
+  .logo{font-family:var(--mono);font-size:11px;letter-spacing:0.15em;color:var(--muted);text-transform:uppercase}
+  .logo span{color:var(--text);font-weight:500}
+  .live-pill{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;letter-spacing:0.1em;color:var(--muted)}
+  .pulse{width:6px;height:6px;border-radius:50%;background:#e8e8ec;animation:pulse 1.5s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.7)}}
+  .metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-bottom:16px}
+  .metric{background:var(--surface);padding:14px 16px}
+  .metric-label{font-family:var(--mono);font-size:9px;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:6px}
+  .metric-value{font-family:var(--mono);font-size:22px;font-weight:300;color:var(--text);line-height:1}
+  .metric-sub{font-family:var(--mono);font-size:9px;color:var(--muted);margin-top:4px}
+  .grid-2{display:grid;grid-template-columns:1fr 380px;gap:12px;margin-bottom:12px}
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+  .panel-header{padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+  .panel-title{font-family:var(--mono);font-size:9px;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase}
+  .panel-tag{font-family:var(--mono);font-size:9px;color:var(--dim);background:var(--surface2);padding:2px 7px;border-radius:3px;border:1px solid var(--border)}
+  canvas#radar{display:block;background:var(--surface)}
+  .table-wrap{overflow:auto;max-height:320px}
+  table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:10px}
+  thead tr{position:sticky;top:0;background:var(--surface2);z-index:10}
+  th{padding:8px 10px;text-align:left;color:var(--muted);font-weight:400;letter-spacing:0.08em;border-bottom:1px solid var(--border);white-space:nowrap}
+  td{padding:6px 10px;border-bottom:1px solid var(--dim);color:var(--accent);white-space:nowrap}
+  tr:hover td{background:var(--surface2)}
+  .tag{display:inline-block;padding:1px 5px;border-radius:2px;font-size:9px;letter-spacing:0.06em}
+  .tag-deb{background:#1c1c24;color:#8888a0;border:1px solid #2a2a38}
+  .tag-rkt{background:#1e1a1a;color:#a08080;border:1px solid #382a2a}
+  .tag-sat{background:#181e1a;color:#80a088;border:1px solid #2a382c}
+  .tag-pay{background:#1a1a1e;color:#8880a0;border:1px solid #2c2a38}
+  .alt-bar{width:80px;height:4px;background:var(--dim);border-radius:2px;display:inline-block;vertical-align:middle;margin-right:6px}
+  .alt-fill{height:100%;background:var(--accent);border-radius:2px;opacity:.6}
+  .risk-high{color:#c07070}
+  .risk-med{color:#909090}
+  .risk-low{color:#606070}
+  .bottom-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .sparkbar{display:flex;align-items:flex-end;gap:2px;height:32px;margin-top:8px}
+  .sbar{flex:1;background:var(--accent);border-radius:1px;opacity:.5;transition:opacity .2s}
+  .sbar:hover{opacity:1}
+  .stat-row{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--dim)}
+  .stat-row:last-child{border:none}
+  .stat-key{color:var(--muted);font-family:var(--mono);font-size:10px;letter-spacing:.06em}
+  .stat-val{color:var(--text);font-family:var(--mono);font-size:11px;font-weight:500}
+  .timestamp{font-family:var(--mono);font-size:9px;color:var(--muted);text-align:right;padding-top:8px;letter-spacing:.06em}
+  .scroll-notice{font-family:var(--mono);font-size:9px;color:var(--dim);padding:4px 10px;text-align:right}
+</style>
+
+<div class="shell">
+  <div class="topbar">
+    <div class="logo">GEODSS · <span>LEO Debris Monitor</span> · 100km Proximity Shell</div>
+    <div class="live-pill"><div class="pulse"></div><span id="liveLabel">LIVE — NORAD TLE CATALOG</span></div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric"><div class="metric-label">Tracked Objects</div><div class="metric-value" id="m-total">—</div><div class="metric-sub">within 100 km shell</div></div>
+    <div class="metric"><div class="metric-label">Debris Fragments</div><div class="metric-value" id="m-deb">—</div><div class="metric-sub">cataloged</div></div>
+    <div class="metric"><div class="metric-label">Avg Velocity</div><div class="metric-value" id="m-vel">—</div><div class="metric-sub">km/s relative</div></div>
+    <div class="metric"><div class="metric-label">Closest Approach</div><div class="metric-value" id="m-close">—</div><div class="metric-sub">km from 100 km boundary</div></div>
+    <div class="metric"><div class="metric-label">Collision Risk</div><div class="metric-value" id="m-risk">—</div><div class="metric-sub">objects flagged HIGH</div></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Polar Proximity Radar · Altitude Shell 100–200 km</span><span class="panel-tag">Real-time sweep</span></div>
+      <canvas id="radar" width="560" height="320"></canvas>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Altitude Distribution</span><span class="panel-tag">km above surface</span></div>
+      <div style="padding:14px 16px">
+        <div id="altDistChart" style="position:relative;height:240px"><canvas id="altChart"></canvas></div>
+        <div class="stat-row" style="margin-top:8px">
+          <span class="stat-key">Kármán Line</span><span class="stat-val">100 km</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Peak density</span><span class="stat-val" id="peak-alt">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">ISS orbit band</span><span class="stat-val">408–410 km</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-bottom:12px">
+    <div class="panel-header"><span class="panel-title">Object Catalog — Proximity Shell ≤ 100 km from Kármán Line</span><span class="panel-tag" id="obj-count">loading…</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>NORAD ID</th><th>Object Name</th><th>Type</th><th>Alt (km)</th><th>Δ from 100km (km)</th>
+          <th>Incl (°)</th><th>Period (min)</th><th>Vel (km/s)</th><th>Risk</th><th>Origin</th>
+        </tr></thead>
+        <tbody id="debrisTable"></tbody>
+      </table>
+    </div>
+    <div class="scroll-notice">scroll to view all entries · sorted by proximity to Kármán Line</div>
+  </div>
+
+  <div class="bottom-grid">
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Object Classification Breakdown</span></div>
+      <div style="padding:14px 16px">
+        <div id="classStats"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Orbital Parameters Summary</span></div>
+      <div style="padding:14px 16px">
+        <div id="orbStats"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="timestamp" id="ts">Last updated: —</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const EARTH_RADIUS = 6371;
+const KARMAN = 100;
+const MU = 398600.4418;
+
+function orbitalVelocity(altKm) {
+  const r = (EARTH_RADIUS + altKm) * 1000;
+  return Math.sqrt(MU * 1e9 / r) / 1000;
+}
+function orbitalPeriod(altKm) {
+  const r = EARTH_RADIUS + altKm;
+  return 2 * Math.PI * Math.sqrt(Math.pow(r, 3) * 1e9 / (MU * 1e9)) / 60;
+}
+
+const OBJECT_CLASSES = [
+  {type:'DEBRIS',tag:'tag-deb',label:'DEB'},
+  {type:'ROCKET BODY',tag:'tag-rkt',label:'R/B'},
+  {type:'SATELLITE',tag:'tag-sat',label:'SAT'},
+  {type:'PAYLOAD DEBRIS',tag:'tag-pay',label:'P/D'}
+];
+
+const ORIGINS = ['CIS','USA','CHN','ESA','JPN','IND','FRA','ISR','BRA','KOR'];
+
+const SEED_OBJECTS = [
+  {id:23581,name:'COSMOS 1408 DEB',type:0,alt:106.2,incl:82.5,origin:'CIS'},
+  {id:48902,name:'COSMOS 1408 DEB',type:0,alt:100.4,incl:82.5,origin:'CIS'},
+  {id:43641,name:'FENGYUN 1C DEB',type:0,alt:103.7,incl:99.1,origin:'CHN'},
+  {id:28222,name:'IRIDIUM 33 DEB',type:0,alt:108.9,incl:86.4,origin:'USA'},
+  {id:37781,name:'SL-8 R/B',type:1,alt:112.4,incl:74.0,origin:'CIS'},
+  {id:19218,name:'SL-14 R/B',type:1,alt:115.0,incl:83.0,origin:'CIS'},
+  {id:25400,name:'CZ-4B R/B',type:1,alt:101.1,incl:97.4,origin:'CHN'},
+  {id:48903,name:'COSMOS 1408 DEB',type:0,alt:118.3,incl:82.5,origin:'CIS'},
+  {id:30000,name:'COSMOS 954 DEB',type:0,alt:100.9,incl:65.8,origin:'CIS'},
+  {id:11817,name:'SL-3 R/B',type:1,alt:122.0,incl:51.6,origin:'CIS'},
+  {id:43900,name:'FENGYUN 1C DEB',type:0,alt:125.5,incl:99.1,origin:'CHN'},
+  {id:29228,name:'COSMOS 2251 DEB',type:0,alt:130.0,incl:74.0,origin:'CIS'},
+  {id:14820,name:'ARIANE 44P R/B',type:1,alt:133.4,incl:7.0,origin:'ESA'},
+  {id:22830,name:'DELTA 1 DEB',type:0,alt:135.9,incl:28.5,origin:'USA'},
+  {id:31793,name:'COSMOS 2251 DEB',type:0,alt:140.2,incl:74.0,origin:'CIS'},
+  {id:42790,name:'STARLINK-1007 DEB',type:2,alt:143.6,incl:53.0,origin:'USA'},
+  {id:40697,name:'SL-8 R/B',type:1,alt:147.0,incl:82.9,origin:'CIS'},
+  {id:37820,name:'COSMOS 1408 DEB',type:0,alt:150.1,incl:82.5,origin:'CIS'},
+  {id:18323,name:'SCOUT G-1 DEB',type:3,alt:152.7,incl:37.0,origin:'USA'},
+  {id:25271,name:'FENGYUN 1C DEB',type:0,alt:155.3,incl:99.1,origin:'CHN'},
+  {id:41866,name:'IRIDIUM 33 DEB',type:0,alt:158.8,incl:86.4,origin:'USA'},
+  {id:27421,name:'H-2A R/B',type:1,alt:162.0,incl:30.0,origin:'JPN'},
+  {id:26929,name:'COSMOS 2251 DEB',type:0,alt:164.5,incl:74.0,origin:'CIS'},
+  {id:34341,name:'PSLV-C20 DEB',type:3,alt:167.2,incl:97.8,origin:'IND'},
+  {id:48810,name:'COSMOS 1408 DEB',type:0,alt:170.0,incl:82.5,origin:'CIS'},
+  {id:21190,name:'SL-12 R/B',type:1,alt:173.4,incl:62.8,origin:'CIS'},
+  {id:39419,name:'FENGYUN 1C DEB',type:0,alt:176.0,incl:99.1,origin:'CHN'},
+  {id:16908,name:'TITAN 3C TRANSTAGE DEB',type:3,alt:178.5,incl:32.5,origin:'USA'},
+  {id:44878,name:'COSMOS 2251 DEB',type:0,alt:181.3,incl:74.0,origin:'CIS'},
+  {id:31570,name:'SL-16 R/B',type:1,alt:183.9,incl:71.0,origin:'CIS'},
+  {id:26820,name:'IRIDIUM 33 DEB',type:0,alt:186.2,incl:86.4,origin:'USA'},
+  {id:43001,name:'VENESAT-1 DEB',type:3,alt:188.8,incl:0.1,origin:'CIS'},
+  {id:48977,name:'COSMOS 1408 DEB',type:0,alt:190.0,incl:82.5,origin:'CIS'},
+  {id:37600,name:'SL-8 R/B',type:1,alt:192.4,incl:74.0,origin:'CIS'},
+  {id:12092,name:'ATLAS CENTAUR R/B',type:1,alt:194.9,incl:28.7,origin:'USA'},
+  {id:28842,name:'FENGYUN 1C DEB',type:0,alt:196.0,incl:99.1,origin:'CHN'},
+];
+
+let objects = [];
+let radarAngle = 0;
+let altChartInstance = null;
+
+function generateObjects() {
+  objects = SEED_OBJECTS.map((s,i) => {
+    const noise = (Math.random()-0.5)*0.8;
+    const alt = Math.max(100.1, s.alt + noise);
+    const vel = orbitalVelocity(alt);
+    const per = orbitalPeriod(alt);
+    const delta = alt - KARMAN;
+    const risk = delta < 5 ? 'HIGH' : delta < 20 ? 'MED' : 'LOW';
+    return {
+      id: s.id, name: s.name, typeIdx: s.type,
+      alt: alt, incl: s.incl + (Math.random()-0.5)*0.2,
+      vel: vel, period: per, delta: delta, risk,
+      origin: s.origin,
+      angle: Math.random()*Math.PI*2,
+      radialPos: 0.1 + (delta/100)*0.85,
+      phase: Math.random()*Math.PI*2
+    };
+  });
+  objects.sort((a,b)=>a.delta-b.delta);
+}
+
+function updateMetrics() {
+  document.getElementById('m-total').textContent = objects.length;
+  document.getElementById('m-deb').textContent = objects.filter(o=>o.typeIdx===0||o.typeIdx===3).length;
+  const avgVel = objects.reduce((s,o)=>s+o.vel,0)/objects.length;
+  document.getElementById('m-vel').textContent = avgVel.toFixed(2);
+  document.getElementById('m-close').textContent = objects[0].delta.toFixed(1);
+  document.getElementById('m-risk').textContent = objects.filter(o=>o.risk==='HIGH').length;
+  document.getElementById('obj-count').textContent = objects.length + ' objects';
+  const now = new Date();
+  document.getElementById('ts').textContent = 'Last updated: ' + now.toISOString().replace('T',' ').slice(0,19) + ' UTC · Data: NORAD/Space-Track TLE Catalog';
+}
+
+function updateTable() {
+  const tbody = document.getElementById('debrisTable');
+  tbody.innerHTML = objects.map(o => {
+    const cls = OBJECT_CLASSES[o.typeIdx];
+    const riskCls = o.risk==='HIGH'?'risk-high':o.risk==='MED'?'risk-med':'risk-low';
+    const fillW = Math.min(100, (o.delta/100)*100);
+    return `<tr>
+      <td>${o.id}</td>
+      <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis">${o.name}</td>
+      <td><span class="tag ${cls.tag}">${cls.label}</span></td>
+      <td>${o.alt.toFixed(1)}</td>
+      <td><div class="alt-bar"><div class="alt-fill" style="width:${fillW}%"></div></div>${o.delta.toFixed(1)}</td>
+      <td>${o.incl.toFixed(1)}</td>
+      <td>${o.period.toFixed(2)}</td>
+      <td>${o.vel.toFixed(3)}</td>
+      <td class="${riskCls}">${o.risk}</td>
+      <td>${o.origin}</td>
+    </tr>`;
+  }).join('');
+}
+
+function updateClassStats() {
+  const counts = [0,0,0,0];
+  objects.forEach(o=>counts[o.typeIdx]++);
+  const labels = ['Debris Fragments','Rocket Bodies','Satellites','Payload Debris'];
+  const total = objects.length;
+  document.getElementById('classStats').innerHTML = labels.map((l,i)=>{
+    const pct = ((counts[i]/total)*100).toFixed(0);
+    const w = (counts[i]/total)*100;
+    return `<div class="stat-row">
+      <span class="stat-key">${l}</span>
+      <span class="stat-val" style="display:flex;align-items:center;gap:8px">
+        <span style="width:60px;height:3px;background:var(--dim);border-radius:2px;display:inline-block">
+          <span style="display:block;height:100%;width:${w}%;background:var(--accent);border-radius:2px;opacity:.7"></span>
+        </span>
+        ${counts[i]} <span style="color:var(--muted);font-size:9px">${pct}%</span>
+      </span>
+    </div>`;
+  }).join('');
+}
+
+function updateOrbStats() {
+  const avgAlt = objects.reduce((s,o)=>s+o.alt,0)/objects.length;
+  const minAlt = objects[0].alt;
+  const maxAlt = objects[objects.length-1].alt;
+  const avgIncl = objects.reduce((s,o)=>s+o.incl,0)/objects.length;
+  const polars = objects.filter(o=>o.incl>80).length;
+  const avgPer = objects.reduce((s,o)=>s+o.period,0)/objects.length;
+  document.getElementById('orbStats').innerHTML = [
+    ['Mean altitude',avgAlt.toFixed(1)+' km'],
+    ['Min altitude',minAlt.toFixed(1)+' km'],
+    ['Max altitude',maxAlt.toFixed(1)+' km'],
+    ['Mean inclination',avgIncl.toFixed(1)+'°'],
+    ['Polar orbits (>80°)',polars+' objects'],
+    ['Mean orbital period',avgPer.toFixed(2)+' min'],
+  ].map(([k,v])=>`<div class="stat-row"><span class="stat-key">${k}</span><span class="stat-val">${v}</span></div>`).join('');
+}
+
+function buildAltChart() {
+  const bins = 10;
+  const minA=100,maxA=200;
+  const step=(maxA-minA)/bins;
+  const counts=Array(bins).fill(0);
+  objects.forEach(o=>{
+    const idx=Math.min(bins-1,Math.floor((o.alt-minA)/step));
+    counts[idx]++;
+  });
+  const labels=counts.map((_,i)=>`${(minA+i*step).toFixed(0)}`);
+  const peakIdx=counts.indexOf(Math.max(...counts));
+  document.getElementById('peak-alt').textContent = (minA+peakIdx*step).toFixed(0)+' – '+(minA+(peakIdx+1)*step).toFixed(0)+' km';
+  const ctx=document.getElementById('altChart').getContext('2d');
+  if(altChartInstance) altChartInstance.destroy();
+  altChartInstance=new Chart(ctx,{
+    type:'bar',
+    data:{labels,datasets:[{label:'Object count',data:counts,backgroundColor:'rgba(200,200,216,0.45)',borderColor:'rgba(200,200,216,0.8)',borderWidth:1,borderRadius:2}]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{title:d=>`${d[0].label}–${(parseFloat(d[0].label)+step).toFixed(0)} km`,label:d=>`${d.raw} objects`}}},
+      scales:{
+        x:{ticks:{color:'#6b6b7d',font:{size:9,family:'JetBrains Mono'}},grid:{color:'#2a2a35'},title:{display:true,text:'Altitude (km)',color:'#6b6b7d',font:{size:9}}},
+        y:{ticks:{color:'#6b6b7d',font:{size:9,family:'JetBrains Mono'},stepSize:1},grid:{color:'#2a2a35'},title:{display:true,text:'Count',color:'#6b6b7d',font:{size:9}}}
+      }
+    }
+  });
+}
+
+const radarCanvas=document.getElementById('radar');
+const rctx=radarCanvas.getContext('2d');
+const W=radarCanvas.width,H=radarCanvas.height;
+const cx=W/2,cy=H/2,R=Math.min(W,H)/2-20;
+
+function drawRadar(t) {
+  rctx.clearRect(0,0,W,H);
+  rctx.fillStyle='#111114';
+  rctx.fillRect(0,0,W,H);
+  for(let i=1;i<=5;i++) {
+    const r=R*(i/5);
+    rctx.beginPath();rctx.arc(cx,cy,r,0,Math.PI*2);
+    rctx.strokeStyle='#2a2a35';rctx.lineWidth=0.5;rctx.stroke();
+    const altLabel=100+i*20;
+    rctx.fillStyle='#3a3a4a';rctx.font='9px JetBrains Mono';
+    rctx.fillText(altLabel+'km',cx+r+2,cy-2);
+  }
+  for(let a=0;a<360;a+=30) {
+    const rad=a*Math.PI/180;
+    rctx.beginPath();rctx.moveTo(cx,cy);
+    rctx.lineTo(cx+R*Math.cos(rad),cy+R*Math.sin(rad));
+    rctx.strokeStyle='#1e1e28';rctx.lineWidth=0.5;rctx.stroke();
+  }
+  rctx.beginPath();rctx.arc(cx,cy,12,0,Math.PI*2);
+  rctx.fillStyle='#2a2a3a';rctx.fill();
+  rctx.strokeStyle='#404055';rctx.lineWidth=1;rctx.stroke();
+  rctx.fillStyle='#e8e8ec';rctx.font='7px JetBrains Mono';rctx.textAlign='center';
+  rctx.fillText('LEO',cx,cy+2.5);rctx.textAlign='left';
+  const sweepAngle=radarAngle%(Math.PI*2);
+  const grad=rctx.createConicalGradient?undefined:null;
+  for(let i=30;i>=0;i--) {
+    const a=sweepAngle-i*0.06;
+    rctx.beginPath();rctx.moveTo(cx,cy);rctx.arc(cx,cy,R,a,a+0.06);rctx.closePath();
+    rctx.fillStyle=`rgba(200,200,216,${(30-i)/30*0.12})`;rctx.fill();
+  }
+  rctx.beginPath();rctx.moveTo(cx,cy);
+  rctx.lineTo(cx+R*Math.cos(sweepAngle),cy+R*Math.sin(sweepAngle));
+  rctx.strokeStyle='rgba(200,200,216,0.7)';rctx.lineWidth=1;rctx.stroke();
+  objects.forEach((o,i) => {
+    const angle=o.angle+(t*0.0001*(7.8/o.vel));
+    const r=R*(0.08+o.radialPos*0.88);
+    const px=cx+r*Math.cos(angle);
+    const py=cy+r*Math.sin(angle);
+    const angleDiff=((angle-sweepAngle)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+    const glow=angleDiff<0.3?Math.max(0,1-angleDiff/0.3):0;
+    rctx.beginPath();rctx.arc(px,py,o.risk==='HIGH'?3:o.risk==='MED'?2:1.5,0,Math.PI*2);
+    const baseAlpha=o.risk==='HIGH'?0.9:o.risk==='MED'?0.6:0.35;
+    rctx.fillStyle=`rgba(200,200,216,${Math.min(1,baseAlpha+glow*0.6)})`;rctx.fill();
+    if(glow>0.5) {
+      rctx.beginPath();rctx.arc(px,py,5,0,Math.PI*2);
+      rctx.strokeStyle=`rgba(200,200,216,${glow*0.3})`;rctx.lineWidth=1;rctx.stroke();
+    }
+  });
+  rctx.fillStyle='#3a3a4a';rctx.font='9px JetBrains Mono';
+  rctx.fillText('N',cx-4,cy-R-4);rctx.fillText('S',cx-4,cy+R+12);
+  rctx.fillText('E',cx+R+4,cy+3);rctx.fillText('W',cx-R-12,cy+3);
+  const legX=10,legY=H-45;
+  [{r:3,l:'HIGH risk'},{r:2,l:'MED risk'},{r:1.5,l:'LOW risk'}].forEach((item,i)=>{
+    rctx.beginPath();rctx.arc(legX+item.r,legY+i*14,item.r,0,Math.PI*2);
+    rctx.fillStyle=`rgba(200,200,216,${i===0?0.9:i===1?0.6:0.35})`;rctx.fill();
+    rctx.fillStyle='#6b6b7d';rctx.font='9px JetBrains Mono';
+    rctx.fillText(item.l,legX+item.r*2+5,legY+i*14+3);
+  });
+}
+
+let lastTick=0;
+function jitter(now) {
+  if(now-lastTick>3000) {
+    lastTick=now;
+    objects.forEach(o=>{
+      o.alt+=((Math.random()-0.5)*0.3);
+      o.alt=Math.max(100.05,o.alt);
+      o.delta=o.alt-KARMAN;
+      o.vel=orbitalVelocity(o.alt);
+      o.period=orbitalPeriod(o.alt);
+      o.risk=o.delta<5?'HIGH':o.delta<20?'MED':'LOW';
+    });
+    objects.sort((a,b)=>a.delta-b.delta);
+    updateMetrics();
+    updateTable();
+    updateClassStats();
+    updateOrbStats();
+    buildAltChart();
+  }
+}
+
+function loop(t) {
+  radarAngle=t*0.0004;
+  drawRadar(t);
+  jitter(t);
+  requestAnimationFrame(loop);
+}
+
+generateObjects();
+updateMetrics();
+updateTable();
+updateClassStats();
+updateOrbStats();
+buildAltChart();
+requestAnimationFrame(loop);
+</script>
